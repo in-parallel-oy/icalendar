@@ -23,27 +23,37 @@ defmodule ICalendar.Event do
             modified: nil,
             organizer: nil,
             sequence: nil,
-            attendees: []
+            attendees: [],
+            alarms: []
 end
 
 defimpl ICalendar.Serialize, for: ICalendar.Event do
   alias ICalendar.Util.KV
 
   def to_ics(event, _options \\ []) do
-    contents = to_kvs(event)
+    {alarms, fields} = event |> Map.from_struct() |> Map.pop(:alarms, [])
+    contents = to_kvs(fields)
+    alarms_ics = serialize_alarms(alarms)
 
     """
     BEGIN:VEVENT
-    #{contents}END:VEVENT
+    #{contents}#{alarms_ics}END:VEVENT
     """
   end
 
-  defp to_kvs(event) do
-    event
-    |> Map.from_struct()
+  defp to_kvs(fields) do
+    fields
     |> Enum.map(&to_kv/1)
     |> List.flatten()
     |> Enum.sort()
+    |> Enum.join()
+  end
+
+  defp serialize_alarms([]), do: ""
+
+  defp serialize_alarms(alarms) do
+    alarms
+    |> Enum.map(&ICalendar.Serialize.to_ics/1)
     |> Enum.join()
   end
 

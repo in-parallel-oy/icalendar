@@ -4,13 +4,107 @@ defmodule ICalendar.Util.Deserialize do
   """
 
   alias ICalendar.Event
+  alias ICalendar.Alarm
   alias ICalendar.Property
 
   def build_event(lines) when is_list(lines) do
-    lines
-    |> Enum.filter(&(&1 != ""))
+    filtered_lines = Enum.filter(lines, &(&1 != ""))
+    {event_lines, alarm_blocks} = extract_alarm_blocks(filtered_lines)
+
+    alarms = Enum.map(alarm_blocks, &build_alarm/1)
+
+    event_lines
     |> Enum.map(&retrieve_kvs/1)
     |> Enum.reduce(%Event{}, &parse_attr/2)
+    |> Map.put(:alarms, alarms)
+  end
+
+  defp extract_alarm_blocks(lines) do
+    extract_alarm_blocks(lines, [], [], nil)
+  end
+
+  defp extract_alarm_blocks([], event_lines, alarm_blocks, nil) do
+    {Enum.reverse(event_lines), Enum.reverse(alarm_blocks)}
+  end
+
+  defp extract_alarm_blocks([head | tail], event_lines, alarm_blocks, current_alarm) do
+    case {head, current_alarm} do
+      {"BEGIN:VALARM", nil} ->
+        extract_alarm_blocks(tail, event_lines, alarm_blocks, [])
+
+      {"END:VALARM", alarm_lines} when is_list(alarm_lines) ->
+        extract_alarm_blocks(tail, event_lines, [Enum.reverse(alarm_lines) | alarm_blocks], nil)
+
+      {line, alarm_lines} when is_list(alarm_lines) ->
+        extract_alarm_blocks(tail, event_lines, alarm_blocks, [line | alarm_lines])
+
+      {line, nil} ->
+        extract_alarm_blocks(tail, [line | event_lines], alarm_blocks, nil)
+    end
+  end
+
+  defp build_alarm(lines) when is_list(lines) do
+    alarm =
+      lines
+      |> Enum.filter(&(&1 != ""))
+      |> Enum.map(&retrieve_kvs/1)
+      |> Enum.reduce(%Alarm{}, &parse_alarm_attr/2)
+
+    %{alarm | attendees: Enum.reverse(alarm.attendees)}
+  end
+
+  defp parse_alarm_attr(%Property{key: "ACTION", value: action}, acc) do
+    %{acc | action: action |> String.downcase() |> String.to_atom()}
+  end
+
+  defp parse_alarm_attr(%Property{key: "TRIGGER", value: trigger, params: params}, acc) do
+    %{acc | trigger: parse_trigger(trigger, params)}
+  end
+
+  defp parse_alarm_attr(%Property{key: "DESCRIPTION", value: description}, acc) do
+    %{acc | description: desanitized(description)}
+  end
+
+  defp parse_alarm_attr(%Property{key: "SUMMARY", value: summary}, acc) do
+    %{acc | summary: desanitized(summary)}
+  end
+
+  defp parse_alarm_attr(%Property{key: "ATTENDEE", value: attendee}, acc) do
+    %{acc | attendees: [attendee | acc.attendees]}
+  end
+
+  defp parse_alarm_attr(%Property{key: "REPEAT", value: repeat}, acc) do
+    %{acc | repeat: String.to_integer(repeat)}
+  end
+
+  defp parse_alarm_attr(%Property{key: "DURATION", value: duration}, acc) do
+    %{acc | duration: parse_duration(duration)}
+  end
+
+  defp parse_alarm_attr(_, acc), do: acc
+
+  defp parse_trigger(trigger, %{"VALUE" => "DATE-TIME"} = params) do
+    {:ok, datetime} = to_date(trigger, Map.delete(params, "VALUE"))
+    %{type: :datetime, value: datetime}
+  end
+
+  defp parse_trigger(trigger, params) do
+    seconds = parse_duration(trigger)
+    related = if params["RELATED"] == "END", do: :end, else: :start
+    %{type: :duration, value: seconds, related: related}
+  end
+
+  defp parse_duration(str) do
+    {negative, duration_str} =
+      case str do
+        "-" <> rest -> {true, rest}
+        "+" <> rest -> {false, rest}
+        other -> {false, other}
+      end
+
+    {:ok, duration} = Timex.Duration.parse(duration_str)
+    seconds = Timex.Duration.to_seconds(duration, truncate: true)
+    if negative, do: -seconds, else: seconds
   end
 
   @doc ~S"""
