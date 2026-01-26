@@ -491,4 +491,97 @@ defmodule ICalendar.AlarmTest do
              }] = reparsed.alarms
     end
   end
+
+  describe "malformed input handling" do
+    test "unclosed VALARM block is discarded" do
+      ics = """
+      BEGIN:VCALENDAR
+      BEGIN:VEVENT
+      SUMMARY:Test Event
+      DTSTART:20240115T100000Z
+      BEGIN:VALARM
+      ACTION:DISPLAY
+      TRIGGER:-PT10M
+      END:VEVENT
+      END:VCALENDAR
+      """
+
+      # Should not crash, event should parse without the incomplete alarm
+      [event] = ICalendar.from_ics(ics)
+
+      assert event.summary == "Test Event"
+      assert event.alarms == []
+    end
+
+    test "invalid duration trigger results in nil trigger" do
+      ics = """
+      BEGIN:VCALENDAR
+      BEGIN:VEVENT
+      SUMMARY:Test Event
+      DTSTART:20240115T100000Z
+      BEGIN:VALARM
+      ACTION:DISPLAY
+      TRIGGER:INVALID_DURATION
+      DESCRIPTION:Bad trigger
+      END:VALARM
+      END:VEVENT
+      END:VCALENDAR
+      """
+
+      [event] = ICalendar.from_ics(ics)
+
+      assert length(event.alarms) == 1
+      [alarm] = event.alarms
+
+      assert alarm.action == :display
+      assert alarm.description == "Bad trigger"
+      assert alarm.trigger == %{type: :duration, value: nil, related: :start}
+    end
+
+    test "invalid datetime trigger results in nil trigger" do
+      ics = """
+      BEGIN:VCALENDAR
+      BEGIN:VEVENT
+      SUMMARY:Test Event
+      DTSTART:20240115T100000Z
+      BEGIN:VALARM
+      ACTION:DISPLAY
+      TRIGGER;VALUE=DATE-TIME:NOT_A_DATE
+      DESCRIPTION:Bad datetime trigger
+      END:VALARM
+      END:VEVENT
+      END:VCALENDAR
+      """
+
+      [event] = ICalendar.from_ics(ics)
+
+      assert length(event.alarms) == 1
+      [alarm] = event.alarms
+
+      assert alarm.action == :display
+      assert alarm.description == "Bad datetime trigger"
+      assert alarm.trigger == nil
+    end
+
+    test "empty VALARM block creates alarm with defaults" do
+      ics = """
+      BEGIN:VCALENDAR
+      BEGIN:VEVENT
+      SUMMARY:Test Event
+      DTSTART:20240115T100000Z
+      BEGIN:VALARM
+      END:VALARM
+      END:VEVENT
+      END:VCALENDAR
+      """
+
+      [event] = ICalendar.from_ics(ics)
+
+      assert length(event.alarms) == 1
+      [alarm] = event.alarms
+
+      # Default struct values
+      assert %Alarm{} = alarm
+    end
+  end
 end

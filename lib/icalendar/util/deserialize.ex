@@ -27,6 +27,11 @@ defmodule ICalendar.Util.Deserialize do
     {Enum.reverse(event_lines), Enum.reverse(alarm_blocks)}
   end
 
+  # Handle unclosed VALARM - discard incomplete alarm on malformed input
+  defp extract_alarm_blocks([], event_lines, alarm_blocks, _current_alarm) do
+    {Enum.reverse(event_lines), Enum.reverse(alarm_blocks)}
+  end
+
   defp extract_alarm_blocks([head | tail], event_lines, alarm_blocks, current_alarm) do
     case {head, current_alarm} do
       {"BEGIN:VALARM", nil} ->
@@ -84,8 +89,10 @@ defmodule ICalendar.Util.Deserialize do
   defp parse_alarm_attr(_, acc), do: acc
 
   defp parse_trigger(trigger, %{"VALUE" => "DATE-TIME"} = params) do
-    {:ok, datetime} = to_date(trigger, Map.delete(params, "VALUE"))
-    %{type: :datetime, value: datetime}
+    case to_date(trigger, Map.delete(params, "VALUE")) do
+      {:ok, datetime} -> %{type: :datetime, value: datetime}
+      {:error, _} -> nil
+    end
   end
 
   defp parse_trigger(trigger, params) do
@@ -102,9 +109,14 @@ defmodule ICalendar.Util.Deserialize do
         other -> {false, other}
       end
 
-    {:ok, duration} = Timex.Duration.parse(duration_str)
-    seconds = Timex.Duration.to_seconds(duration, truncate: true)
-    if negative, do: -seconds, else: seconds
+    case Timex.Duration.parse(duration_str) do
+      {:ok, duration} ->
+        seconds = Timex.Duration.to_seconds(duration, truncate: true)
+        if negative, do: -seconds, else: seconds
+
+      {:error, _} ->
+        nil
+    end
   end
 
   @doc ~S"""
