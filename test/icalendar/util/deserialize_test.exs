@@ -242,4 +242,65 @@ defmodule ICalendar.Util.DeserializeTest do
              ]
            } = event
   end
+
+  describe "EXDATE" do
+    defp build_event_with(lines) do
+      Deserialize.build_event(["BEGIN:VEVENT"] ++ lines ++ ["END:VEVENT"])
+    end
+
+    test "a single date" do
+      event = build_event_with(["EXDATE;TZID=Europe/Helsinki:20261224T090000"])
+
+      assert event.exdates == [
+               Timex.to_datetime({{2026, 12, 24}, {9, 0, 0}}, "Europe/Helsinki")
+             ]
+    end
+
+    test "several dates in one property with TZID" do
+      event =
+        build_event_with(["EXDATE;TZID=Europe/Helsinki:20261224T090000,20261231T090000"])
+
+      assert event.exdates == [
+               Timex.to_datetime({{2026, 12, 31}, {9, 0, 0}}, "Europe/Helsinki"),
+               Timex.to_datetime({{2026, 12, 24}, {9, 0, 0}}, "Europe/Helsinki")
+             ]
+
+      assert Enum.map(event.exdates, & &1.time_zone) == ["Europe/Helsinki", "Europe/Helsinki"]
+    end
+
+    test "several dates in one property in UTC" do
+      event = build_event_with(["EXDATE:20261224T070000Z,20261231T070000Z"])
+
+      assert event.exdates == [~U[2026-12-31 07:00:00Z], ~U[2026-12-24 07:00:00Z]]
+    end
+
+    test "several dates in one property with VALUE=DATE" do
+      event = build_event_with(["EXDATE;VALUE=DATE:20261224,20261231"])
+
+      assert event.exdates == [~U[2026-12-31 00:00:00Z], ~U[2026-12-24 00:00:00Z]]
+    end
+
+    test "several properties, some with several dates, accumulate in the same order" do
+      one_per_line =
+        build_event_with([
+          "EXDATE:20261217T070000Z",
+          "EXDATE:20261224T070000Z",
+          "EXDATE:20261231T070000Z"
+        ])
+
+      mixed =
+        build_event_with([
+          "EXDATE:20261217T070000Z",
+          "EXDATE:20261224T070000Z,20261231T070000Z"
+        ])
+
+      assert mixed.exdates == one_per_line.exdates
+
+      assert mixed.exdates == [
+               ~U[2026-12-31 07:00:00Z],
+               ~U[2026-12-24 07:00:00Z],
+               ~U[2026-12-17 07:00:00Z]
+             ]
+    end
+  end
 end

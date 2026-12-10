@@ -233,9 +233,17 @@ defmodule ICalendar.Util.Deserialize do
         %Property{key: "EXDATE", value: exdate, params: params},
         acc
       ) do
-    exdates = Map.get(acc, :exdates, [])
-    {:ok, timestamp} = to_date(exdate, params)
-    %{acc | exdates: [timestamp | exdates]}
+    # A single EXDATE property may hold several comma separated dates
+    # (RFC 5545 Section 3.8.5.1), all sharing the property's parameters.
+    exdates =
+      exdate
+      |> String.split(",", trim: true)
+      |> Enum.reduce(Map.get(acc, :exdates, []), fn date, exdates ->
+        {:ok, timestamp} = to_date(String.trim(date), params)
+        [timestamp | exdates]
+      end)
+
+    %{acc | exdates: exdates}
   end
 
   def parse_attr(
