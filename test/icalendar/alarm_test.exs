@@ -33,6 +33,30 @@ defmodule ICalendar.AlarmTest do
              } = alarm
     end
 
+    test "keeps unknown ACTION as a string without creating atoms" do
+      action = "X-UNKNOWN-#{System.unique_integer([:positive])}"
+
+      ics = """
+      BEGIN:VCALENDAR
+      BEGIN:VEVENT
+      SUMMARY:Test Event
+      DTSTART:20240115T100000Z
+      BEGIN:VALARM
+      ACTION:#{action}
+      TRIGGER:-PT15M
+      END:VALARM
+      END:VEVENT
+      END:VCALENDAR
+      """
+
+      [event] = ICalendar.from_ics(ics)
+      [alarm] = event.alarms
+
+      assert alarm.action == action
+      assert_raise ArgumentError, fn -> String.to_existing_atom(String.downcase(action)) end
+      assert ICalendar.Serialize.to_ics(alarm) =~ "ACTION:#{action}"
+    end
+
     test "parses AUDIO alarm" do
       ics = """
       BEGIN:VCALENDAR
