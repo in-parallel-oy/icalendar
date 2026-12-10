@@ -58,8 +58,11 @@ defmodule ICalendar.Util.Deserialize do
     %{alarm | attendees: Enum.reverse(alarm.attendees)}
   end
 
+  # Only the actions defined by RFC 5545 become atoms. Anything else (x-names,
+  # IANA tokens, garbage) is kept as a string so that untrusted input can never
+  # create new atoms.
   defp parse_alarm_attr(%Property{key: "ACTION", value: action}, acc) do
-    %{acc | action: action |> String.downcase() |> String.to_atom()}
+    %{acc | action: parse_alarm_action(action)}
   end
 
   defp parse_alarm_attr(%Property{key: "TRIGGER", value: trigger, params: params}, acc) do
@@ -87,6 +90,15 @@ defmodule ICalendar.Util.Deserialize do
   end
 
   defp parse_alarm_attr(_, acc), do: acc
+
+  defp parse_alarm_action(action) do
+    case String.downcase(action) do
+      "audio" -> :audio
+      "display" -> :display
+      "email" -> :email
+      _other -> action
+    end
+  end
 
   defp parse_trigger(trigger, %{"VALUE" => "DATE-TIME"} = params) do
     case to_date(trigger, Map.delete(params, "VALUE")) do
